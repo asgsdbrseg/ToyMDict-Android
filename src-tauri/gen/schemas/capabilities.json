@@ -1,0 +1,1 @@
+{"default":{"identifier":"default","description":"ToyMDict Android 版权限。安卓上文件系统需通过 SAF/插件授权，dialog 用于选择词典目录。","local":true,"windows":["main"],"permissions":["core:default","core:event:default","core:webview:default","dialog:default"]}}

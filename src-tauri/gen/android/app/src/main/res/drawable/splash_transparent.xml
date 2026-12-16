@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 【v0.2.3】Android 12+ 冷启动启动画面的图标位。
+     外部查词（分享 / colordict）拉起 MainActivity 时用这个全透明 drawable，
+     让系统启动画面不画应用图标，避免「分享过来先闪一下图标再出悬浮窗」。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="#00000000" />
+    <size android:width="1dp" android:height="1dp" />
+</shape>

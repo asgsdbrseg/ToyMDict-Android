@@ -1,0 +1,28 @@
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- 主窗口一律使用透明窗口：正常启动时 WebView 铺满并自己画不透明背景，
+         外观与普通界面一致；外部查词时 content 换成卡片，四周才能真正透出调用方应用。
+         windowIsTranslucent 是主题属性、运行时改不了，所以主界面与卡片必须共用同一套窗口属性。 -->
+    <style name="Theme.toymdict_android" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:windowDisablePreview">true</item>
+    </style>
+
+    <!-- 外部查词冷启动：在透明窗口基础上再把系统启动画面（背景色 + 应用图标）透明掉。
+         Android 12+ 冷启动强制绘制启动画面，不处理会在弹出卡片前闪一次应用图标。 -->
+    <style name="LookupTransparentTheme" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:windowSplashScreenBackground">@android:color/transparent</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_transparent</item>
+        <item name="android:windowSplashScreenAnimationDuration">0</item>
+        <item name="android:windowDisablePreview">true</item>
+    </style>
+</resources>
