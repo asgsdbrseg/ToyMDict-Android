@@ -1,0 +1,18 @@
+[package]
+name = "tauri-plugin-toymdict-storage"
+version = "0.1.0"
+description = "ToyMDict Android: all-files access + external storage directory"
+edition = "2021"
+rust-version = "1.85"
+links = "tauri-plugin-toymdict-storage"
+
+[lib]
+name = "tauri_plugin_toymdict_storage"
+path = "src/lib.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+tauri = { version = "2", default-features = false }
+
+[build-dependencies]
+tauri-plugin = { version = "2", features = ["build"] }
