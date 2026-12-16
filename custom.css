@@ -1,0 +1,34 @@
+/* 此文件为兜底文件，用于定义全局字体，以显示生僻字。最好不要用来修改字号之类的。 */
+@layer fallback {
+
+  @font-face {
+    font-family: "wj0";
+    src: url("WenJinMinchoCP0-Regular.ttf");
+  }
+
+  @font-face {
+    font-family: "wj2";
+    src: url("WenJinMinchoCP2-Regular.ttf");
+  }
+
+  @font-face {
+    font-family: "wj3";
+    src: url("WenJinMinchoCP3-Regular.ttf");
+  }
+
+
+  body,
+  #searchInput {
+    font-family: 'wj0', 'wj2', 'wj3';
+    line-height: 1.5em;
+  }
+
+  img {
+    max-width: 95vw;
+  }
+
+  u {
+    text-underline-offset: 20%;
+    margin: 0 1px;
+  }
+}
