@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <!-- v0.0.9：UI 跟随系统深色模式；词典正文 iframe 由自身 CSS 决定，不受影响 -->
+    <meta name="color-scheme" content="light dark">
+    <title>ToyMDict</title>
+    <link rel="stylesheet" href="style.css">
+    <script>
+    // 词条 iframe 的 origin，供 app.js 的 isTrustedMessage 校验。
+    // Android WebView 与 Windows WebView2 一样把 mdx:// 映射为 http://mdx.localhost
+    window.TOYMDICT_ORIGIN = (/Android/i.test(navigator.userAgent) || location.protocol === 'http:')
+        ? 'http://mdx.localhost'
+        : 'mdx://localhost';
+    </script>
+</head>
+<body>
+    <!-- ============ 主界面：上（顶栏）/ 下（结果+释义共用） ============ -->
+    <div id="mainView" class="screen">
+        <!-- 上部：三横菜单 / 搜索栏 / 分组下拉 -->
+        <header class="topbar">
+            <button id="navBtn" class="nav-btn" aria-label="菜单" onclick="onNavClick()">
+                <span class="hamburger"><i></i><i></i><i></i></span>
+                <span class="back-label">‹ 返回</span>
+            </button>
+            <!-- 【v0.1.4】用 form + submit 捕获回车：Android WebView 对中文输入法（IME）
+                 的 keydown/keyup keyCode 不可靠（确认候选词那次回车两事件都可能带
+                 composing 态被跳过），但 form submit 是浏览器标准行为——组合中的回车
+                 不会 submit，确认候选词后的回车才 submit，覆盖所有输入法。onkeydown/
+                 onkeyup 保留作为物理键盘兜底。 -->
+            <form class="search-box" id="searchForm" onsubmit="return handleSearchSubmit(event)">
+                <input type="text" id="searchInput" placeholder="输入关键词查词…" autocomplete="off"
+                       onkeydown="handleSearch(event)" onkeyup="handleSearchKeyupOnly(event)">
+                <button type="submit" style="display:none" aria-hidden="true"></button>
+                <button type="button" class="search-clear" id="searchClear" onclick="clearSearch()">✕</button>
+            </form>
+            <div class="group-selector">
+                <select id="groupSelect" onchange="onGroupChange(this.value)"></select>
+            </div>
+        </header>
+
+        <!-- 下部：搜索结果 与 释义 共用同一块界面，通过显示/隐藏切换 -->
+        <main class="content">
+            <!-- 结果列表 -->
+            <section id="resultView" class="pane">
+                <div id="advResultStatus" class="adv-status" style="display:none;"></div>
+                <div id="resultList"></div>
+                <div id="resultEmpty" class="empty-tip">输入关键词开始查词</div>
+            </section>
+
+            <!-- 释义视图 -->
+            <section id="entryView" class="pane" style="display:none;">
+                <div id="contentArea" class="entry-content"></div>
+            </section>
+        </main>
+    </div>
+
+    <!-- ============ 侧边栏抽屉 ============ -->
+    <div id="drawerMask" class="drawer-mask" onclick="closeDrawer()"></div>
+    <aside id="drawer" class="drawer">
+        <div class="drawer-head">
+            <div class="drawer-logo"> ToyMDict</div>
+            <div class="drawer-ver" id="appVersion">v0.1.3</div>
+        </div>
+        <nav class="drawer-menu">
+            <div class="drawer-item" onclick="onDrawerAction('import')">
+                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v6M9 14h6"/></svg><span>导入词典</span>
+            </div>
+            <div class="drawer-item" onclick="onDrawerAction('groups')">
+                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 5h6v14H4zM14 5h6v14h-6z"/><path d="M10 7l4-1M10 12l4-1M10 17l4-1"/></svg><span>词典分组</span>
+            </div>
+            <div class="drawer-item" onclick="onDrawerAction('advanced')">
+                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span>高级搜索</span>
+            </div>
+        </nav>
+        <div class="drawer-foot">
+            <label class="variant-check">
+                <input type="checkbox" id="variantCheck" checked> 异体字搜索
+            </label>
+        </div>
+    </aside>
+
+    <!-- ============ 词典分组界面 ============
+         v0.1.0：按用户要求改回 Tab 切换——「全部词典」与「当前分组」两个独立界面。
+         两个界面内容不同、都可操作（对齐桌面端）：
+         - 全部词典：未入组词典，搜索框过滤，点 ＋ 加入当前分组，点名称看信息。
+         - 当前分组：分组下拉 + 删除，组内词典置顶/上移/下移/置底/移除，点名称看信息。 -->
+    <div id="groupView" class="screen" style="display:none;">
+        <header class="subbar">
+            <button class="nav-btn" onclick="goBackMain()" aria-label="返回">
+                <span class="back-label">‹ 返回</span>
+            </button>
+            <div class="subbar-title">词典分组</div>
+            <button class="text-btn" onclick="showAddGroupModal()">＋新建</button>
+        </header>
+        <div class="seg-control">
+            <button id="segAll" class="seg active" onclick="switchGroupTab('all')">全部词典</button>
+            <button id="segCurrent" class="seg" onclick="switchGroupTab('current')">当前分组</button>
+        </div>
+        <div id="groupDictPane" class="group-shared">
+            <!-- 分组控制：下拉 + 删除（两 Tab 共用，对齐桌面版 group-controls） -->
+            <div id="groupControls" class="group-controls">
+                <select id="groupSelectGroupView" onchange="onGroupChange(this.value)"></select>
+                <button class="mini-btn danger" id="deleteGroupBtn" onclick="onDeleteCurrentGroup()">删除分组</button>
+            </div>
+            <!-- Tab 一：全部词典（未入组，可加入） -->
+            <div id="paneAll" class="tab-pane">
+                <div id="groupFilterBar" class="dict-filter">
+                    <input type="text" id="groupDictFilter" placeholder="搜索词典名称…" autocomplete="off"
+                           oninput="filterGroupDicts(this.value)">
+                </div>
+                <ul id="groupDictList" class="dict-list"></ul>
+                <div id="groupEmpty" class="empty-tip">尚未导入词典，请到侧边栏「导入词典」添加</div>
+            </div>
+            <!-- Tab 二：当前分组词典（置顶/置底/移除） -->
+            <div id="paneCurrent" class="tab-pane" style="display:none;">
+                <div class="dict-filter">
+                    <input type="text" id="currentGroupFilter" placeholder="搜索当前分组词典…" autocomplete="off"
+                           oninput="filterCurrentGroupDicts(this.value)">
+                </div>
+                <ul id="currentGroupDictList" class="dict-list"></ul>
+                <div id="currentGroupEmpty" class="empty-tip">当前分组暂无词典，请从「全部词典」点 ＋ 加入</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ============ 高级搜索界面 ============ -->
+    <div id="advancedView" class="screen" style="display:none;">
+        <header class="subbar">
+            <button class="nav-btn" onclick="goBackMain()" aria-label="返回">
+                <span class="back-label">‹ 返回</span>
+            </button>
+            <div class="subbar-title">高级搜索</div>
+            <select id="advGroupSelect" class="subbar-select" onchange="onAdvGroupChange(this.value)"></select>
+        </header>
+        <div class="adv-body">
+            <div class="seg-control">
+                <button id="advScopeEntry" class="seg active" onclick="onAdvScope('entry')">条目</button>
+                <button id="advScopeFull" class="seg" onclick="onAdvScope('fulltext')">全文</button>
+            </div>
+            <div class="adv-search-row">
+                <input type="text" id="advPattern" class="adv-pattern" autocomplete="off"
+                       placeholder="输入正则表达式…" onkeyup="handleAdvKey(event)">
+                <button class="primary-btn" onclick="startAdvanced()">搜索</button>
+            </div>
+            <label class="variant-check adv-variant">
+                <input type="checkbox" id="advVariantCheck" checked> 异体字
+            </label>
+            <!-- 对齐桌面端：词典过滤框 + 当前分组词典列表 -->
+            <div class="adv-dict-head">搜索范围（当前分组，可多选）</div>
+            <div class="adv-dict-tools">
+                <input type="text" id="advDictFilter" class="adv-filter" autocomplete="off"
+                       placeholder="按词典名称过滤…" oninput="renderAdvDicts()">
+            </div>
+            <div class="adv-dict-tools">
+                <button class="mini-btn" onclick="advSelectAll(true)">全选</button>
+                <button class="mini-btn" onclick="advSelectAll(false)">全不选</button>
+                <span id="advSelectedCount" class="adv-count">已选 0 本</span>
+            </div>
+            <div id="advDictList" class="adv-dict-list"></div>
+        </div>
+    </div>
+
+    <!-- ============ 弹窗：添加分组 ============ -->
+    <div id="addGroupModal" class="modal">
+        <div class="modal-card">
+            <h3>新建分组</h3>
+            <input type="text" id="newGroupName" placeholder="分组名称" onkeyup="handleAddGroupKey(event)">
+            <div class="modal-actions">
+                <button class="mini-btn" onclick="closeModals()">取消</button>
+                <button class="primary-btn" onclick="confirmAddGroup()">确定</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ============ 弹窗：词典信息 ============ -->
+    <div id="dictInfoModal" class="modal">
+        <div class="modal-card">
+            <h3 id="dictInfoTitle">词典信息</h3>
+            <div id="dictInfoBody" class="dict-info-body"></div>
+            <div class="modal-actions">
+                <button class="primary-btn" onclick="closeModals()">知道了</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ============ 弹窗：错误提示 ============ -->
+    <div id="errorModal" class="modal error-modal">
+        <div class="modal-card">
+            <h3 id="errorModalTitle">提示</h3>
+            <div id="errorModalBody" class="error-body"></div>
+            <div class="modal-actions">
+                <button class="primary-btn" onclick="closeErrorModal()">知道了</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ============ 图片预览浮层 ============ -->
+    <div id="imageOverlay" class="img-overlay">
+        <div class="img-toolbar">
+            <button class="img-btn" data-act="zoom-out">−</button>
+            <span id="imgZoomLabel" class="img-zoom">100%</span>
+            <button class="img-btn" data-act="zoom-in">＋</button>
+            <button class="img-btn" data-act="close">✕</button>
+        </div>
+        <img id="imageOverlayImg" class="img-overlay-img" alt="">
+    </div>
+
+    <script src="tauri-bridge.js"></script>
+    <!-- 预览模式：mock-api.js 只在无 Tauri 环境时注入模拟数据；真机打包时可移除此行 -->
+    <script src="mock-api.js"></script>
+    <script src="app.js"></script>
+    <!-- 自绘下拉：原生 select 弹层在系统悬浮窗（OVERLAY 窗口）里弹不出来，统一改页面内渲染 -->
+    <script src="custom-select.js"></script>
+</body>
+</html>

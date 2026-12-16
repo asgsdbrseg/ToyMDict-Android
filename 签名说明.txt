@@ -1,0 +1,24 @@
+ToyMDict Android 签名材料说明
+======================================================================
+
+本源码包内含正式签名密钥，用于构建与历史版本同签名的 APK（升级安装不会因签名不一致被拒）。
+
+密钥文件：toymdict-release.jks（位于源码根目录）
+keystore 密码：toymdict123
+key 密码：      toymdict123
+alias：         toymdict
+证书 DN：       CN=ToyMDict, OU=ToyMDict, O=ToyMDict, L=Beijing, ST=Beijing, C=CN
+证书 SHA-256：  b3d2c61a914d5835b0a4f133be61e947a61374f174fe5d38563204a4c05e2507
+
+注意：.gitignore 中按安全惯例忽略了 *.jks，故该文件不会提交到 git 仓库；
+     但本交付 zip 为目录打包，密钥文件已随源码一并交付。请妥善保管，切勿外泄。
+
+对齐 + 签名命令（构建出 unsigned APK 后执行）：
+  BT=/opt/android-sdk/build-tools/36.0.0
+  SRC=<构建产物>/app-universal-release-unsigned.apk
+  $BT/zipalign -f -p 4 "$SRC" aligned.apk
+  $BT/apksigner sign --ks toymdict-release.jks --ks-key-alias toymdict \
+      --ks-pass pass:toymdict123 --key-pass pass:toymdict123 \
+      --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
+      --min-sdk-version 31 aligned.apk
+  $BT/apksigner verify --print-certs aligned.apk

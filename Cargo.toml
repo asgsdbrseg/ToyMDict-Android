@@ -1,0 +1,12 @@
+[workspace]
+members = ["src-tauri", "src-tauri/vendor/mdx", "src-tauri/plugins/toymdict-storage"]
+resolver = "2"
+
+# 注意：不设 panic="abort"。Android 上让 panic 正常 unwind，
+# 避免单个请求异常导致整个 App 闪退（桌面 Windows 版为单文件 exe 才用 abort）。
+
+[profile.release]
+opt-level = 2
+lto = "thin"
+codegen-units = 1
+strip = true

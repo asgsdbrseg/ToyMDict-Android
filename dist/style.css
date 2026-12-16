@@ -1,0 +1,378 @@
+/* ============================================================
+ * ToyMDict Android 版样式（移动端优先）
+ * 布局：顶栏（三横/搜索/分组） + 下部共用区（结果 ↔ 释义）
+ * ============================================================ */
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+:root {
+    --primary: #1a73e8;
+    --primary-dark: #1557b0;
+    --bg: #f5f6f8;
+    --card: #fff;
+    --line: #e8eaed;
+    --text: #202124;
+    --muted: #80868b;
+    --tag: #e8f0fe;
+    --seg-bg: #e8eaed;
+    --seg-text: #5f6368;
+    --shadow: rgba(0,0,0,.12);
+    --overlay-bg: rgba(0,0,0,.45);
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+/* v0.0.9：跟随系统深色模式。仅作用于 App 外壳 UI；
+   词典正文在独立 iframe 内由 entry.css / 词典自带 CSS 控制，不受此处变量影响。 */
+@media (prefers-color-scheme: dark) {
+    :root {
+        --primary: #8ab4f8;
+        --primary-dark: #669df6;
+        --bg: #131314;
+        --card: #1e1f20;
+        --line: #3c4043;
+        --text: #e8eaed;
+        --muted: #9aa0a6;
+        --tag: #2a3a52;
+        --seg-bg: #2a2b2e;
+        --seg-text: #bdc1c6;
+        --shadow: rgba(0,0,0,.5);
+        --overlay-bg: rgba(0,0,0,.7);
+    }
+}
+html, body { height: 100%; }
+/* 悬浮卡片模式：WebView 上方已有卡片标题栏并避开了状态栏，
+   页面内的安全区留白要归零，否则标题栏和顶栏之间会出现一大段空隙。
+   挂在 html 上：卡片是冷启动时注入的，那时 document.body 可能还没创建。 */
+html.in-card, body.in-card { --safe-top: 0px; --safe-bottom: 0px; }
+body {
+    font-family: -apple-system, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+    font-size: 16px; color: var(--text); background: var(--bg);
+    overflow: hidden; height: 100dvh;
+}
+.screen { display: flex; flex-direction: column; height: 100dvh; }
+
+/* ---------- 顶栏：三横 / 搜索 / 分组 ---------- */
+.topbar {
+    display: flex; align-items: center; gap: 8px;
+    padding: calc(var(--safe-top) + 8px) 10px 8px;
+    background: var(--card); border-bottom: 1px solid var(--line);
+    flex: none; z-index: 20;
+}
+.nav-btn {
+    flex: none; width: 44px; height: 40px; border: none; background: transparent;
+    display: flex; align-items: center; justify-content: center; cursor: pointer; border-radius: 8px;
+}
+.nav-btn:active { background: var(--tag); }
+.hamburger { display: flex; flex-direction: column; gap: 4px; }
+.hamburger i { width: 20px; height: 2px; background: var(--text); border-radius: 2px; display: block; }
+.back-label { display: none; font-size: 16px; color: var(--primary); white-space: nowrap; }
+/* 释义态：三横切换为返回 */
+body.in-entry .hamburger { display: none; }
+body.in-entry .back-label { display: inline; }
+body.in-entry .nav-btn { width: auto; padding: 0 4px; }
+
+.search-box {
+    flex: 1; min-width: 0; display: flex; align-items: center;
+    background: var(--bg); border-radius: 20px; padding: 0 10px; height: 40px;
+    border: 1px solid transparent;
+}
+.search-box:focus-within { background: var(--card); border-color: var(--primary); }
+.search-box input {
+    flex: 1; min-width: 0; border: none; background: transparent; outline: none;
+    font-size: 15px; color: var(--text); height: 100%;
+}
+.search-box input::placeholder { color: var(--muted); }
+.search-clear { display: none; border: none; background: transparent; color: var(--muted); font-size: 14px; padding: 4px; cursor: pointer; }
+.search-clear.show { display: block; }
+
+.group-selector { flex: none; }
+.group-selector select {
+    max-width: 90px; height: 40px; border: 1px solid var(--line); border-radius: 8px;
+    background: var(--card); color: var(--primary); font-size: 14px; padding: 0 6px;
+    outline: none; direction: ltr;
+}
+
+/* ---------- 下部共用区 ---------- */
+.content { flex: 1; min-height: 0; position: relative; overflow: hidden; }
+.pane { position: absolute; inset: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+
+/* 结果列表 */
+.result-item {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 16px; background: var(--card); border-bottom: 1px solid var(--line);
+    cursor: pointer; min-height: 52px;
+}
+.result-item:active { background: var(--tag); }
+.result-item.active { background: var(--tag); color: var(--primary); }
+.result-key { font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.result-meta {
+    flex: none; margin-left: 10px; font-size: 12px; color: var(--muted);
+    background: var(--bg); padding: 2px 8px; border-radius: 10px;
+}
+.empty-tip { padding: 48px 20px; text-align: center; color: var(--muted); font-size: 14px; }
+
+/* 释义视图 */
+.entry-title {
+    padding: 12px 16px; font-size: 18px; font-weight: 600; color: var(--primary);
+    background: var(--card); border-bottom: 1px solid var(--line);
+    position: sticky; top: 0; z-index: 5;
+}
+.entry-content { padding: 10px; }
+.dict-block {
+    background: var(--card); border-radius: 10px; margin-bottom: 10px;
+    border: 1px solid var(--line); overflow: hidden;
+}
+.dict-summary {
+    padding: 12px 14px; font-size: 15px; font-weight: 500; color: var(--text);
+    background: var(--seg-bg); cursor: pointer; list-style: none; user-select: none;
+}
+.dict-summary::-webkit-details-marker { display: none; }
+.dict-summary::before { content: '▸ '; color: var(--primary); }
+details[open] > .dict-summary::before { content: '▾ '; }
+.dict-frame-wrap { border-top: 1px solid var(--line); }
+.dict-frame-wrap iframe { width: 100%; border: none; display: block; }
+
+/* ---------- 侧边栏抽屉 ---------- */
+.drawer-mask {
+    position: fixed; inset: 0; background: rgba(0,0,0,.4); z-index: 100;
+    opacity: 0; visibility: hidden; transition: opacity .2s;
+}
+.drawer-mask.show { opacity: 1; visibility: visible; }
+.drawer {
+    position: fixed; top: 0; left: 0; bottom: 0; width: 76%; max-width: 300px;
+    background: var(--card); z-index: 101; transform: translateX(-100%);
+    transition: transform .22s ease; display: flex; flex-direction: column;
+    padding-top: var(--safe-top); padding-bottom: var(--safe-bottom);
+}
+.drawer.show { transform: translateX(0); }
+.drawer-head {
+    padding: 24px 20px 18px; background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+    color: #fff;
+}
+.drawer-logo { font-size: 22px; font-weight: 700; }
+.drawer-ver { font-size: 12px; opacity: .85; margin-top: 4px; }
+.drawer-menu { flex: 1; padding: 8px 0; }
+.drawer-item {
+    display: flex; align-items: center; gap: 16px; padding: 16px 22px;
+    font-size: 16px; cursor: pointer;
+}
+.drawer-item:active { background: var(--tag); }
+.drawer-item .ico { width: 22px; height: 22px; color: var(--primary); flex: none; }
+.drawer-foot { padding: 16px 22px; border-top: 1px solid var(--line); }
+
+/* ---------- 二级界面顶栏 ---------- */
+.subbar {
+    display: flex; align-items: center; gap: 6px;
+    padding: calc(var(--safe-top) + 8px) 10px 8px;
+    background: var(--card); border-bottom: 1px solid var(--line); flex: none;
+}
+.subbar .nav-btn { width: auto; padding: 0 6px; }
+/* 二级界面左上角始终显示返回键（不再依赖 body.in-entry） */
+.subbar .back-label { display: inline; }
+.subbar-title { flex: 1; text-align: center; font-size: 17px; font-weight: 600; }
+.text-btn { border: none; background: transparent; color: var(--primary); font-size: 15px; padding: 6px; cursor: pointer; }
+.subbar-select {
+    max-width: 34%; height: 32px; border: 1px solid var(--line); border-radius: 8px;
+    background: var(--card); color: var(--primary); font-size: 13px; padding: 0 6px; outline: none;
+}
+
+/* ---------- 分段切换控件 ---------- */
+.seg-control {
+    display: flex; margin: 12px; background: var(--seg-bg); border-radius: 10px; padding: 3px; flex: none;
+}
+.seg {
+    flex: 1; border: none; background: transparent; padding: 10px; border-radius: 8px;
+    font-size: 15px; color: var(--seg-text); cursor: pointer;
+}
+.seg.active { background: var(--card); color: var(--primary); font-weight: 600; box-shadow: 0 1px 3px var(--shadow); }
+
+/* ---------- 词典分组界面（v0.1.0：Tab 切换两界面） ---------- */
+.group-shared { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
+.tab-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
+.group-controls {
+    display: flex; gap: 8px; align-items: center; flex: none;
+    padding: 10px 12px; background: var(--card); border-bottom: 1px solid var(--line);
+}
+.group-panel { flex: none; border-bottom: 8px solid var(--bg); }
+.group-panel-title {
+    padding: 12px 14px 8px; font-size: 14px; font-weight: 600; color: var(--primary);
+    background: var(--card);
+}
+.group-controls select {
+    flex: 1; min-width: 0; height: 36px; border: 1px solid var(--line); border-radius: 8px;
+    background: var(--card); color: var(--primary); font-size: 14px; padding: 0 8px; outline: none;
+}
+.dict-filter {
+    display: flex; gap: 8px; padding: 8px 12px; flex: none; align-items: center;
+    position: sticky; top: 0; z-index: 5; background: var(--bg);
+}
+.dict-filter input {
+    flex: 1; height: 38px; border: 1px solid var(--line); border-radius: 8px;
+    padding: 0 12px; outline: none; font-size: 15px;
+}
+.dict-filter input:focus { border-color: var(--primary); }
+.dict-list-wrap { flex: 1; min-height: 0; overflow-y: auto; }
+.dict-list { list-style: none; }
+.dict-list li {
+    display: flex; align-items: center; gap: 8px; padding: 12px 14px;
+    background: var(--card); border-bottom: 1px solid var(--line); min-height: 50px;
+}
+.dict-list li.group-active { background: var(--tag); }
+.dict-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
+.dict-excluded .dict-name { color: var(--muted); font-style: italic; }
+.current-group-name {
+    padding: 12px 14px; font-size: 15px; font-weight: 600; color: var(--primary);
+    background: var(--card); border-bottom: 1px solid var(--line); flex: none;
+}
+.add-dict-list { border-top: 8px solid var(--bg); }
+.btn-group { display: flex; gap: 4px; flex: none; }
+.action-btn {
+    min-width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center;
+    border: 1px solid var(--line); background: var(--bg); border-radius: 6px;
+    font-size: 14px; cursor: pointer; color: var(--seg-text); padding: 0 10px;
+}
+.action-btn:active { background: var(--seg-bg); }
+.action-btn.add { color: #188038; }
+.action-btn.remove { color: #d93025; }
+/* 当前分组的置顶/上移/下移/置底按钮需在一行放 5 个，收紧尺寸 */
+.action-btn.sort-btn { min-width: 28px; padding: 0 6px; font-size: 13px; }
+
+/* ---------- 高级搜索 ---------- */
+.adv-body {
+    flex: 1; min-height: 0; display: flex; flex-direction: column;
+    overflow: hidden; padding-bottom: calc(8px + var(--safe-bottom));
+}
+.adv-search-row { display: flex; gap: 8px; padding: 0 12px 8px; }
+.adv-pattern {
+    flex: 1; min-width: 0; height: 40px; border: 1px solid var(--line);
+    border-radius: 8px; padding: 0 12px; outline: none; font-size: 15px;
+}
+.adv-pattern:focus { border-color: var(--primary); }
+.variant-check { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--seg-text); cursor: pointer; }
+.adv-variant { padding: 0 12px 12px; }
+.variant-check input { width: 16px; height: 16px; }
+.primary-btn {
+    border: none; background: var(--primary); color: #fff; border-radius: 8px;
+    padding: 0 18px; height: 40px; font-size: 15px; cursor: pointer;
+}
+.primary-btn:active { background: var(--primary-dark); }
+.mini-btn {
+    border: 1px solid var(--line); background: var(--card); color: var(--text);
+    border-radius: 6px; padding: 7px 12px; font-size: 14px; cursor: pointer;
+}
+.mini-btn.danger { color: #d93025; border-color: #f3c7c3; }
+.adv-dict-head { padding: 8px 12px 4px; font-size: 13px; color: var(--muted); }
+.adv-dict-tools { display: flex; align-items: center; gap: 8px; padding: 4px 12px 8px; }
+.adv-filter {
+    flex: 1; min-width: 0; height: 36px; border: 1px solid var(--line);
+    border-radius: 8px; padding: 0 10px; outline: none; font-size: 14px;
+}
+.adv-filter:focus { border-color: var(--primary); }
+.adv-count { font-size: 13px; color: var(--muted); margin-left: auto; }
+.adv-dict-list {
+    margin: 0 12px; border: 1px solid var(--line); border-radius: 8px;
+    flex: 1; min-height: 0; overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+}
+.adv-dict-item { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--line); font-size: 14px; }
+.adv-dict-item input { width: 18px; height: 18px; }
+.adv-status { margin: 10px 12px; padding: 10px; background: var(--tag); border-radius: 8px; font-size: 13px; color: var(--primary); }
+.adv-result-list { margin-top: 6px; }
+.adv-result-item { padding: 12px 14px; background: var(--card); border-bottom: 1px solid var(--line); }
+
+/* ---------- 弹窗 ---------- */
+.modal {
+    position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 200;
+    display: none; align-items: center; justify-content: center; padding: 20px;
+}
+.modal.show { display: flex; }
+.modal-card {
+    background: var(--card); border-radius: 14px; padding: 20px; width: 100%; max-width: 360px;
+    max-height: 80vh; overflow-y: auto;
+}
+.modal-card h3 { font-size: 18px; margin-bottom: 14px; }
+.modal-card input {
+    width: 100%; height: 42px; border: 1px solid var(--line); border-radius: 8px;
+    padding: 0 12px; outline: none; font-size: 16px;
+}
+.modal-card input:focus { border-color: var(--primary); }
+.modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
+.modal-actions button { min-width: 64px; }
+.dict-info-body { font-size: 14px; line-height: 1.7; white-space: pre-wrap; word-break: break-word; }
+.error-modal { z-index: 300; }
+.error-body { font-size: 14px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; max-height: 50vh; overflow-y: auto; }
+.error-modal h3 { color: #d93025; }
+
+/* ---------- 图片预览 ---------- */
+.img-overlay {
+    position: fixed; inset: 0; background: var(--bg); z-index: 400;
+    display: none; align-items: center; justify-content: center; overflow: hidden;
+}
+.img-overlay.show { display: flex; }
+.img-toolbar {
+    position: absolute; top: calc(var(--safe-top) + 12px); left: 50%; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 6px; background: var(--card); padding: 6px 10px;
+    border-radius: 24px; z-index: 401; box-shadow: 0 2px 8px var(--shadow);
+}
+.img-btn { width: 36px; height: 36px; border: none; border-radius: 50%; background: var(--bg); font-size: 18px; cursor: pointer; }
+.img-zoom { min-width: 46px; text-align: center; font-size: 14px; }
+.img-overlay-img {
+    max-width: 100%; max-height: 100%; transform-origin: center center; user-select: none;
+    -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none; cursor: grab;
+}
+
+/* 隐藏高级搜索结果项的多余括号（修复占位样式） */
+.adv-result-item { border-bottom: 1px solid var(--line); }
+
+/* ============================================================
+ * 自绘下拉（custom-select.js）
+ * 原生 <select> 保留为数据源（视觉隐藏、不接收指针），
+ * 交互由按钮 + 页面内弹层承担。原因：悬浮窗是
+ * TYPE_APPLICATION_OVERLAY 窗口，WebView 原生 select 弹层需要
+ * panel 子窗口，overlay 窗口拿不到合法 token → 点了没反应。
+ * 尺寸按原 select 的三处上下文分别对齐。
+ * ============================================================ */
+.cs-wrap { position: relative; display: inline-flex; align-items: stretch; min-width: 0; }
+.cs-wrap > select {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    opacity: 0; pointer-events: none;
+}
+.cs-trigger {
+    display: flex; align-items: center; justify-content: space-between; gap: 4px;
+    width: 100%; min-width: 0; height: 100%; padding: 0 6px;
+    border: 1px solid var(--line); border-radius: 8px;
+    background: var(--card); color: var(--primary); font-size: 14px;
+    font-family: inherit; cursor: pointer; white-space: nowrap; overflow: hidden;
+}
+/* 下拉指示用内嵌 SVG 图标（mask 上色），避免依赖字体里的 ▾ 字形：
+   不同 ROM 的字体该字符大小/基线差异很大，字符版本看起来会很别扭。 */
+.cs-trigger::after {
+    content: ''; flex: none; width: 11px; height: 7px;
+    background-color: currentColor; opacity: .7;
+    -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 11 7'><path d='M1 1l4.5 4.5L10 1' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/></svg>") no-repeat center / 100% 100%;
+    mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 11 7'><path d='M1 1l4.5 4.5L10 1' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/></svg>") no-repeat center / 100% 100%;
+}
+.cs-trigger:active { background: var(--tag); }
+
+/* 顶栏分组下拉 */
+.group-selector .cs-wrap { height: 40px; max-width: 112px; }
+.group-selector .cs-trigger { font-size: 14px; }
+/* 分组界面「分组控制」下拉 */
+.group-controls .cs-wrap { flex: 1 1 auto; height: 36px; min-width: 0; }
+.group-controls .cs-trigger { font-size: 14px; padding: 0 8px; }
+/* 高级搜索右上分组下拉 */
+.subbar .cs-wrap { flex: none; height: 32px; max-width: 34%; }
+.subbar .cs-trigger { font-size: 13px; }
+
+/* 弹层遮罩：盖住整页（含 iframe），点任意位置关闭下拉 */
+.cs-backdrop { position: fixed; inset: 0; z-index: 9998; background: transparent; }
+.cs-popup {
+    position: fixed; z-index: 9999; padding: 4px; overflow-y: auto;
+    max-height: 55vh; -webkit-overflow-scrolling: touch;
+    background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+    box-shadow: 0 8px 24px var(--shadow);
+}
+.cs-item {
+    padding: 10px 12px; border-radius: 8px; font-size: 14px; color: var(--text);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;
+}
+.cs-item.active { background: var(--seg-bg); color: var(--primary); font-weight: 600; }
+.cs-item:active { background: var(--seg-bg); }

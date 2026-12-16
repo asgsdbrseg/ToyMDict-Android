@@ -1,0 +1,482 @@
+★★★ 最高优先级指令（不可被任何后续需求覆盖）★★★
+导入词典时只记录文件路径，不复制文件。
+以后所有修改都必须遵守：不得把所选词典复制到 toymdict 或其它目录，
+不得调用 copyContentUris；Android SAF 只把 content:// 解析为真实路径后记录。
+
+ToyMDict Android 版 v0.2.4（真机 logcat 定位：预测式返回致"返回有时直接退出"）
+======================================================================
+
+v0.2.4 变更（本次，基于透明卡片基线 + 真机 adb logcat 证据）
+- 根因（真机 logcat 铁证，小米/Android13/WebView157）：
+  一次全面屏返回手势被系统派发成两条通道——
+  ① 传统 KeyEvent(KEYCODE_BACK) → AndroidX dispatcher → AppPlugin → back-button 事件；
+  ② 预测式返回 OnBackInvokedCallback。Manifest 原先未声明 enableOnBackInvokedCallback，
+  系统判定应用不接管返回，直接执行默认行为 moveTaskToBack（logcat：
+  "W OnBackInvokedCallback is not enabled..." 紧跟 "ActivityTaskManager: moveTaskToBack"）。
+  通道②绕过 JS，v0.2.3 的 JS 去重闸门拦不住——这是"有时直接退出"的真根因。
+- 修复分三层：
+  1) AndroidManifest.xml：application 加 android:enableOnBackInvokedCallback="true"，
+     让预测式返回交给 AndroidX OnBackPressedDispatcher（activity-ktx 1.10.1 自动桥接），
+     与 KeyEvent 汇入同一条 AppPlugin back-button 通道，消除系统级直接退出。
+  2) dist/app.js：onAndroidBack 去重闸门改为"所有返回调用都记时间戳"（600ms 窗口），
+     一次手势只真正处理一次；确立"结果列表=根界面"：释义/分组/高级搜索/弹窗/图片/抽屉
+     逐层返回，到结果列表才退出。
+  3) 退出收敛为唯一出口 _doExit()：onAndroidBack 判到根界面时内部统一 exit_app，
+     popstate 与 tauri-bridge 的 back-button 均不再自行 exit_app，杜绝双通道各退一次。
+- 埋点：新增 report_back command，onAndroidBack 每次决策写入 logcat（tag RustStdoutStderr，
+  形如 [BACK-TRACE] reason=... in_entry=... sub_view=...）。下次 adb logcat 可精确定位：
+  adb logcat -v threadtime | grep BACK-TRACE
+- 版本号滚动到 v0.2.4（versionCode 2004）。
+
+v0.2.3 变更（上一版，基于透明卡片基线）
+
+v0.2.3 变更（本次，基于透明卡片基线）
+- 进入「释义界面」回到顶部：根因是 backToResults() 在 entryView 仍 display:none 时
+  设 scrollTop=0 无效。改为在 showEntryView() 显示释义之后重置 entryView /
+  contentArea 的 scrollTop，并在下一帧再归零一次（iframe 懒加载长高会顶动页面）。
+- 修全面屏返回手势有时直接退出：根因是同一次手势同时触发 popstate 与 Tauri
+  'back-button' 两条通道，第一条消费后清掉 in-entry，第二条误判为主界面无界面可退
+  而调 exit_app()。加 700ms 去重闸门（onAndroidBack 包装），同一次手势只处理一次。
+- 把正式签名密钥 toymdict-release.jks 与签名说明.txt 放进源码包根目录（.gitignore
+  按惯例忽略 *.jks，但交付 zip 为目录打包，密钥随源码交付）。
+- 版本滚动到 v0.2.3（versionCode 2003）；签名证书与历史一致。
+
+v0.2.2 变更（上一版）
+
+v0.2.2 变更（本次）
+-------------------
+1. 冷启动无法悬浮 + 打开悬浮窗有明显切换动作：外部查词拉起 MainActivity 时，
+   在 onCreate 的 super 之前按 intent 是否有查询词动态 setTheme(
+   LookupTransparentTheme：透明 + 无切换动画)，窗口从第一帧就不可见，
+   不再先闪主界面/露出切换动画。新增 themes.xml 的 LookupTransparentTheme。
+2. 悬浮期间切换分组没反应 / 点击卡住：根因是 moveTaskToBack 触发
+   WryActivity.onPause → mWebView.onPause，把悬浮窗里的 WebView 暂停，
+   IPC/JS 回调卡住（切分组后正文变空态）。新增 keepAlive 保活循环：
+   悬浮期间每 800ms 调 WebView.onResume()，抵消退后台暂停；退后台后
+   也多次 resume 兜底。triggerSearch 重试加强。
+3. 关闭悬浮窗后再打开主界面白屏：根因是 v0.2.1 的 park 方案把 content 设成
+   透明空 View、WebView 停在离屏容器，从最近任务恢复只走 onResume 时
+   WebView 没挂回 → 白屏。v0.2.2 去掉 park：close() 直接把 WebView
+   setContentView 回 Activity 并恢复不透明窗口；MainActivity.onResume 调
+   FloatingWebView.ensureContent() 兜底挂回，杜绝白屏。
+4. 涉及 Kotlin：
+   - MainActivity.kt：onCreate 里 setTheme 透明主题；onWebViewCreate 隐藏
+     WebView 后搬运；onResume 调 ensureContent；移除窗口透明切换字段。
+   - FloatingWebView.kt：新增 keepAlive 保活循环 / makeTransient / ensureContent；
+     删除 parked/parkHolder/restoreToActivity；close 改回挂回 content；
+     attach 去掉 hideForLookup 参数。
+5. 版本号滚动到 v0.2.2（versionCode 2002）。
+
+ToyMDict Android 版 v0.2.1（悬浮直接浮在当前应用 / 关闭后进后台不销毁）
+======================================================================
+
+v0.2.1 变更（本次）
+-------------------
+1. 悬浮窗「直接浮在当前应用上，不跳转」：外部查词（分享/colordict）拉起
+   MainActivity 时，先把窗口背景与 decorView 设为全透明（makeWindowTransparent），
+   再搬运 WebView。搬运过程中用户透过透明窗口看到的是当前正在用的应用，
+   而不是本应用主界面/灰色占位页。搬运完成后尽快（300ms）moveTaskToBack 让
+   当前应用恢复前台，悬浮窗 TYPE_APPLICATION_OVERLAY 直接浮在其上。
+2. 关闭悬浮窗后「应用进后台、不销毁」：close() 不再把 WebView 搬回主界面
+   显示（避免闪出主界面），改为把 WebView park 到离屏 GONE 容器（保留
+   JS/IPC 上下文，不 destroy、不 finish），Activity content 保持透明并退后台。
+   下次外部查词直接复用该 WebView（热启动，无白屏/重启）；用户主动点图标
+   打开应用时，handleIntent 的普通分支或 onWebViewCreate 调用
+   FloatingWebView.restoreToActivity() 把 WebView 挂回主界面正常显示。
+3. 涉及 Kotlin：
+   - MainActivity.kt：makeWindowTransparent()/restoreWindow() 窗口透明切换；
+     handleIntent() 统一按「有无查询词」区分外部查词与普通打开；移除旧的
+     createdFromColdStart 时序标记。
+   - FloatingWebView.kt：新增 parked/parkHolder 状态与 park 逻辑；close() 改
+     park 模式；新增 restoreToActivity()/isParked()；float() 退后台提前到
+     300ms 并加密 resume 兜底（120/500/1200ms）防 WebView 被 onPause 卡死。
+4. 版本号滚动到 v0.2.1（versionCode 2001，tauri 由 0.2.1 自动生成）。
+
+ToyMDict Android 版 v0.2.0（搬运主 WebView 做系统悬浮窗，悬浮=主界面）
+======================================================================
+
+v0.2.0 变更（本次）—— 架构级改造
+-------------------------------
+1. 悬浮窗改为「搬运主 WebView」：不再用独立的 FloatOverlayActivity + 本地 HTTP
+   /whole 整页副本，而是把 Tauri 创建的主 WebView 本身从 Activity 视图树移到
+   WindowManager 的 TYPE_APPLICATION_OVERLAY 悬浮窗。
+   原理：Tauri IPC 通过 WebView.addJavascriptInterface(ipc,"ipc") 绑定在 WebView
+   对象上（不是窗口）。搬运同一个 WebView 对象、不重载页面，JS 上下文/IPC/数据
+   全部原样保留。悬浮窗跑的就是主界面本身（同一份 index.html/app.js/tauri-bridge.js），
+   查词分组、entry.css 正文样式、超链接换词、长按看图、返回全部天然一致，
+   从根本上消除「悬浮副本与主界面逻辑漂移」类问题（含前缀词铺开、样式不一致）。
+2. 涉及 Kotlin：
+   - 新增 FloatingWebView.kt（单例搬运管理器：attach/float/close、拖动、点卡片外
+     关闭、标题栏✕关闭、SYSTEM_ALERT_WINDOW 权限申请、软键盘焦点处理）。
+   - MainActivity.kt：override WryActivity.onWebViewCreate() 捕获主 WebView；
+     外部查词入口由「启动 FloatOverlayActivity」改为 FloatingWebView.float()；
+     返回键先关闭悬浮窗；权限授权返回后继续查词。
+   - FloatOverlayActivity / OverlayService 保留在 Manifest 但不再被入口调用。
+3. 悬浮查词走前端 window.externalSearch(query) → triggerSearch → IPC，与主界面
+   完全同一条链路，不再依赖 overlay-bridge.js / HTTP API（/whole 等可 retirement）。
+4. 版本号滚动到 v0.2.0（versionCode 2000，tauri 由 0.2.0 自动生成）。
+5. v0.2.0 真机三项修复（同版本重打包）：
+   - 首次启动悬浮窗卡死、所有点击无反应：根因是 moveTaskToBack() 触发
+     WryActivity.onPause() → mWebView.onPause()，把已搬到悬浮窗的 WebView 一起
+     暂停，JS/IPC 全停。修复：MainActivity.onPause() 悬浮态强制 resumeWebView()；
+     float() 退后台后 150ms/1000ms 两次延时 resume 兜底；show()/close() 也主动 resume。
+   - "先跳转到主界面/悬浮窗遮挡分组列表"：外部查词冷启动时，在 onWebViewCreate
+     回调（WebView 刚创建、尚未渲染）立即以 hideForLookup 隐藏 WebView 并触发搬运，
+     搬进悬浮卡片后再显示，主界面一帧都不露出。
+   - 外部查词入口去掉 500ms 延迟：WebView 已存在则立即搬运，否则在 onWebViewCreate
+     里消费 pendingLookup，冷启动路径不再闪主界面。
+
+v0.1.9 变更（上一版）
+------------------
+------------------
+1. 悬浮窗复用主界面布局（用户要求）：悬浮整页不再用自定义 wp-* 样式，改为直接
+   引用主界面 dist/style.css，并复用相同 DOM 结构：
+   - 顶栏 topbar（返回/搜索框 search-box/分组下拉 group-selector）
+   - 词条 dict-block/details/dict-summary/dict-frame-wrap（第一本默认展开，可折叠）
+   - 空态 empty-tip
+   数据仍由 Rust 一次生成（/whole?q=），保留 v0.1.7 起"不依赖 bridge 多轮 fetch"
+   的可靠链路，不会因时序回退到空白。返回按钮在悬浮窗里即关闭。
+2. 修复「词典分组」删除分组后词典不刷新：
+   根因是删除当前分组后后端只把 current_group 清空成空串，前端下拉框因无匹配项
+   默认显示第一项，但 _groupData.current 仍是空串 → 词典列表按空串查不到分组。
+   修复：后端删除后让 current_group 指向剩余第一个分组（delete_group /
+   delete_group_named 两处）；前端 renderGroupView 加兜底（current 为空但 groups
+   非空时自动取第一组）；confirmDeleteGroup 删除后主动重拉 init_group_view。
+3. 版本号滚动到 v0.1.9（versionCode 1009）。54 个单元测试全过。
+
+v0.1.8 变更（上一版）
+------------------
+1. 悬浮整页交互补齐，与主界面行为对齐：
+   - 词条内 entry:// 超链接点击后填入搜索框并重新查词（entry-link 消息）。
+   - 长按/双击词条图片弹出轻量全屏查看层，点击关闭（open-image 消息）。
+   - 焦点在 iframe 内按 ESC：图片查看层开着先关图片层，否则关闭悬浮窗
+     （通过 toymdict://close-overlay scheme，Kotlin 侧拦截 finish）。
+   - 保留 iframe 高度自适应（resize 消息）与原生 form 换词栏。
+2. 新增整页交互单元测试，断言超链接换词/图片查看/ESC 关闭/resize 均在整页内。
+   现共 54 个单元测试全过。
+3. 版本号滚动到 v0.1.8（versionCode 1008）。
+
+v0.1.7 变更（上一版）
+------------------
+1. 悬浮窗空白根因修复（参考词阅 FloatingWindowEngine 的"内容不依赖脆弱网络链路"思路）：
+   此前悬浮 WebView 加载 index.html 后靠 overlay-bridge.js 多轮 fetch + setTimeout
+   渲染，任一环时序/非 JSON 失败就停在空态（截图里搜索框有词但结果区空白）。
+   改为 Rust 新增 /whole?q=词 一次性生成"自包含整页"（原生 form 搜索框 + 结果 +
+   词条正文内联），悬浮 WebView 一次加载即出结果，零 bridge/零多轮 fetch/零时序依赖。
+2. 词条正文用 iframe srcdoc 承载，每个词条独立 <base href=/mdd/{dict}/>，
+   图片/CSS 资源路径正确；entry.js resize 消息自适应高度。
+3. 点击悬浮窗外空白区域关闭：窗口铺满全屏透明，卡片浮在顶部，卡片外透明层
+   点击即 finish（对齐词阅 FloatingWindowShell 的透明点击关闭热区）。
+4. 换词保留：整页顶部原生 form 搜索框 + 查词按钮，GET /whole?q= 换词，无 JS fetch。
+5. 标题栏拖动改为移动卡片 translation（窗口全屏后不再拖窗口）。
+
+v0.1.6 变更（历史）
+------------------
+1. 悬浮窗参考 PlainDictionary 从 Service+addView 改为浮动窗口 Activity
+   （FloatOverlayActivity，singleInstance + 独立 task + FloatOverlayTheme），
+   WebView 拥有正常生命周期与输入焦点栈，彻底解决白屏/无法输入/输入法抢占。
+2. 修复悬浮窗本地 HTTP 服务单线程串行阻塞根因：改为每连接独立线程 + 读写超时，
+   消除 Chromium 并发请求/预连接导致的页面资源卡死白屏（关闭再启动仍白屏同源）。
+3. 悬浮窗返回键走 OnBackPressedDispatcher，逐级回退（弹窗→图片→结果列表），
+   无界面可退才关闭悬浮窗；exit_app scheme 拦截关闭 Activity。
+4. 主界面共存：无主界面（冷启动）只留悬浮窗；主界面已存在则保持不动，
+   悬浮窗叠在其上，不关闭主界面。
+
+v0.1.5 变更（历史）
+------------------
+1. 悬浮窗叠加在主界面上时内容全白（截图：主界面显示"止"释义正常，悬浮窗空白）
+   ——真正根因：悬浮窗与主界面共用全局 st.results。主界面 search 命令会自动展示
+   精确匹配并写入 results，悬浮窗 /api/search 也写同一字段，/api/show_entry 再按
+   index 取时拿到的是对方的结果，dict_id/idx 错乱 → 词条 iframe 请求 404 → 全白。
+   修复：AppState 新增 overlay_results，悬浮窗 /api/search 写、/api/show_entry 读
+   独立字段，与主界面彻底隔离。
+
+2. 悬浮窗 /api/search 串扰主界面：此前它递增全局 search_seq/adv_seq 并清空
+   adv_highlight，还会因 seq 变化把自己刚查到的结果作废返回空；主界面一查词也会
+   让悬浮窗结果作废。悬浮窗搜索本就是同步阻塞的，不需要异步 seq 丢弃机制，全部移除。
+
+3. 关闭悬浮窗后再启动显示空白——根因：OverlayService 返回 START_STICKY，系统关闭后
+   重建 service 时 intent 为 null、query 空 → 加载空首页；且关闭按钮只 stopSelf()，
+   added 残留导致重启走"仅更新查询"分支不重建 WebView。修复：改 START_NOT_STICKY；
+   记住 lastQuery 供空 query 兜底；关闭按钮显式 removeOverlay()；added 但 WebView/
+   overlayView 失效时强制重建，重启时重新 loadUrl 首页并注入查询。
+
+4. 主界面被关闭——按需求改为：没有主界面时（冷启动外部查词）退后台只留悬浮窗；
+   主界面已存在时（onNewIntent / 用户主动打开）保持不动，悬浮窗浮其上。用
+   createdFromColdStart 区分 onCreate 与 onNewIntent，并在 handleLookupIntent 里
+   立即捕获该标记（避免 onResume 改写延迟任务）。
+
+------------------
+v0.1.4 变更（历史）
+------------------
+1. 悬浮窗"全部词典/分组列表全空"——真正根因：上一版 overlay-bridge.js 的
+   v0.1.3 改动把 var _groupsCache 与 function applyGroups 误写进了 var api = {...}
+   对象字面量内部，属于 JavaScript 语法错误，导致整个桥接脚本不执行、
+   window.pywebview.api 根本不存在，app.js 所有 API 调用静默失败、界面全空。
+   修复：把这两个声明移到 IIFE 顶层。已用 node --check 校验全部前端 JS 通过。
+
+2. 启动后是否加载了当前分组词典无法确认——新增明确诊断日志：setup 加载线程
+   记录"启动加载：当前分组『X』共 N 本词典，路径=..."及逐本成功/失败与
+   "启动加载完成：成功 N/N 本"，写入 /storage/emulated/0/toymdict/toymdict.log，
+   可直接在日志里确认是否加载了当前分组词典，不再靠猜。
+
+3. 配置内存为空的保险：新增 AppState::reload_config_from_disk()——仅当内存
+   config 为空且磁盘 dict_groups.json 有数据时才重载，绝不覆盖用户有效配置、
+   绝不复制词典文件（遵守最高指令）。在悬浮窗 /api/ping 与 /api/groups 调用，
+   覆盖"启动期 base_dir/权限判定异常导致内存配置空"的场景，主界面与悬浮窗共用
+   STATE，重载后两者词典/分组列表同时恢复。
+
+4. 返回键优先级：onAndroidBack() 依次消费 错误弹窗 → 图片查看器 → 普通弹窗
+   （词典信息等）→ 抽屉 → 二级界面（分组/高级搜索）→ 释义界面(in-entry)回结果列表；
+   仅当无任何界面可退时才返回 false 交系统退出。释义界面返回不再退出应用。
+
+5. 回车搜索：搜索框包进 <form id="searchForm">，用 form submit 捕获回车
+   （IME 组合中的回车不 submit，确认候选词后回车才 submit，覆盖所有输入法），
+   keydown/keyup 仅作物理键盘兜底，共享 800ms 去重确保一次回车只查一次。
+
+------------------
+v0.1.3 变更（历史）
+------------------
+1. 启动后首次回车没反应（真机反复反馈）——根因是中文输入法（IME）确认候选词
+   那次回车的事件序列：keydown 时 isComposing=true/keyCode=229 被判定为"非搜索"
+   跳过，而 keyup 此前只更新清除按钮不查词；用户"切一次分组"的动作让输入框
+   失焦重获焦点、IME 状态复位，回车才走 keydown=13 通道，所以才"切分组后才行"。
+   修复：keydown 与 keyup 都检测回车，600ms 时间戳去重，覆盖所有输入法且同一次
+   回车只查一次。另在 tauri-bridge 增加 IPC 握手队列：收到后端首个 js_call
+   （sync_ui emit）前把 search 请求排队，握手完成或 3 秒兜底后按序发出，避免
+   启动早期 IPC 未就绪导致首次查询丢失。
+
+2. 图片查看器双指缩放松手立刻恢复 + +−✕ 失效——两个根因：
+   (a) 双指缩放第一指抬起时 lastTap 被置为当前时间，第二指抬起(pointerCount=0)
+       在 300ms 内被误判成双击 → reset()，所以"松手立刻恢复"。修复：双击复位
+       只在"单指轻点、无位移、无缩放"时生效（gestureMoved/multiTouch 标记）。
+   (b) overlay 的 touchstart/touchend preventDefault() 吞掉了工具栏按钮的 click，
+       导致 +−✕ 全部失效。修复：工具栏区域的触摸不拦截，按钮 click 正常触发。
+
+3. 悬浮窗查询能用但词典/分组列表为空——根因：overlay-bridge 的 init_group_view
+   只在 bootstrap 时拉一次 /api/groups，冷启动时 Rust STATE/config 尚未就绪，
+   服务端返回 503 纯文本 "app not ready"，get() 直接 r.json() 抛错后静默失败且
+   不再重试；而手动查词时 STATE 已就绪所以查词正常。修复：get() 容错非 JSON
+   响应，init_group_view 指数退避重试（最多 12 次约 6 秒）直到拿到 groups/allDicts，
+   拿到后同时渲染顶栏下拉与分组视图。
+
+------------------
+v0.1.2 变更（历史）
+------------------
+1. 悬浮窗依旧无法查询——真正的根因：截图报 net::ERR_CLEARTEXT_NOT_PERMITTED。
+   Android 默认禁止明文 HTTP，而悬浮 WebView 访问 Rust 本地服务
+   http://127.0.0.1:18731 是明文。修复：build.gradle.kts 默认
+   usesCleartextTraffic 由 false 改 true，并新增 network_security_config.xml
+   仅对 127.0.0.1/localhost 放行明文（双保险，不放宽其它域名）。
+2. 显示悬浮窗时不再显示主界面：MainActivity 收到分享/colordict 查词 intent 后
+   延迟 500ms（等 Tauri setup 起好本地服务）再拉起悬浮窗，并用 moveTaskToBack
+   把主界面退到后台——既看不到主界面，又不销毁 Tauri runtime，服务持续可用。
+   ShareReceiver 改为统一经 MainActivity 启动，保证冷启动时服务已初始化。
+3. 启动后首次回车无反应（切一次分组后才能查）——根因修复：
+   (a) tauri-bridge.js 的 invoke 在启动初期 __TAURI__.core 未注入时直接 reject，
+       首次查词被静默丢弃；改为轮询等待 core 就绪（≤8s）再 invoke。
+   (b) mock-api.js 仅凭 __TAURI__ 判断真机，竞态期会误接管真机、覆盖 pywebview.api；
+       tauri-bridge.js 置位 __TOYMDICT_TAURI__，mock 检测该标记后不再接管。
+   (c) triggerSearch 的 search 调用补 catch，失败弹错误框而非静默。
+4. 图片查看器增强：新增单指自由拖动平移、双指 pinch 缩放（以双指中点为锚）、
+   双击复位；保留按钮缩放与桌面鼠标拖动/滚轮。基于 transform translate+scale。
+5.「全部词典」过滤框 sticky 固定，不随列表滚动；「当前分组」新增固定过滤框。
+6.「高级搜索」右上「清空」改为分组下拉框，切换即从后端刷新该分组词典列表；
+   词典列表去掉 220px 限制，flex 撑满到屏幕可用高度。
+
+v0.1.1 变更（历史）—— 修复系统级悬浮窗无法查询
+------------------------------------------------
+1. 悬浮窗完全无法查询——根因修复：overlay.rs 返回 index.html 时替换了
+   style.css / tauri-bridge / mock-api，唯独漏掉 src="app.js"，悬浮 WebView
+   请求 /app.js 得到 404，整个前端逻辑（搜索/回车/超链接/看图）全部没加载。
+   补上 /static/app.js 替换后，悬浮窗内容与主界面完全一致且全部可用。
+2. iframe 消息全被丢弃——isTrustedMessage 只认 mdx.localhost，悬浮页与词条
+   iframe 同源 http://127.0.0.1:18731；放行 127.0.0.1 后 resize/entry-link/
+   open-image 消息正常送达。
+3. 绑定回车即时查词：搜索输入由 onkeyup+e.key 改为 onkeydown + keyCode 13，
+   并在 IME 组字态（isComposing / keyCode 229）不触发，规避 Android 软键盘
+   回车无响应；keyup 仅更新清除按钮，避免重复查询。
+4. 悬浮窗可输入：原生 OverlayService 默认 FLAG_NOT_FOCUSABLE 导致软键盘无法
+   弹出；改为触摸 WebView 时动态解除焦点并 requestFocus；另加主Frame加载
+   失败重试，避免冷启动时本地服务未就绪白屏。
+5. 词条 entry:// 超链接跳转：app.js 消息处理新增 entry-link 分支，填入搜索框
+   并即时查词（对齐桌面端）。
+6. 长按图片看大图：entry.js 新增 500ms 长按（带移动容错、屏蔽系统右键菜单），
+   保留桌面双击；open-image 消息统一进图片查看器，Esc 可关闭。
+7. 版本号升到 0.1.1（versionCode 1001），预览页同步全部前端修复。
+
+v0.1.0 变更（历史）
+------------------
+1.「词典分组」改回 Tab 切换：新增「全部词典」/「当前分组」两个独立界面，
+  内容不同、都可操作（对齐桌面端）。全部词典=未入组词典(搜索过滤/＋加入/看信息)；
+  当前分组=组内词典(置顶/上移/下移/置底/移除/看信息)。
+2. 修复从「词典分组」「高级搜索」点左上角返回直接退出：goBackMain 里 history.back()
+   触发 popstate，而此时 subView 已清空 → onAndroidBack 返回 false → exit_app。
+   用 suppressPopOnce 抑制这一次 popstate，不再误退出。
+3. 词典分组点名称打开词典信息对齐桌面端：showDictInfoModal 从 textContent 改为
+   innerHTML，后端生成的是完整 HTML（描述 iframe srcdoc / 技术参数），不再显示成纯文本。
+4. 释义 iframe 跟随系统深色模式（黑底白字）但不覆盖词典自身 CSS：entry.css 在
+   @media (prefers-color-scheme: dark) 下用 :where(html)/:where(body) 零特异性
+   提供默认色，词典任意显式声明都会覆盖；词条页加 <meta name="color-scheme">。
+5. 启动只加载当前分组词典索引：确认 setup 的加载循环用 state.group_paths()
+   （仅当前分组），并新增单元测试验证；导入/切换分组才按需要加载。
+6. 系统级悬浮查词窗（可悬浮在其他 App 之上，高度 60% 屏幕）：
+   - Rust 新增 overlay.rs：仅绑定 127.0.0.1:18731 的轻量 HTTP 服务，复用同一套
+     dict/html 引擎与全局 STATE，提供查词/词条/资源/分组 REST API。
+   - 悬浮 WebView 加载同一份 index.html，由 overlay-bridge.js 提供
+     window.pywebview.api（fetch 到本地服务），界面与主界面完全一致。
+   - Kotlin OverlayService：TYPE_APPLICATION_OVERLAY + 前台服务，60% 屏高、
+     可拖动、可关闭；ShareReceiver + MainActivity 接收 colordict:// /
+     colordict.intent.action.SEARCH / ACTION_SEND(text/plain)，提取文字弹出悬浮窗。
+   - 新增权限 SYSTEM_ALERT_WINDOW / FOREGROUND_SERVICE / POST_NOTIFICATIONS，
+     首次使用引导用户开启「显示在其他应用上层」。
+
+v0.0.9 变更（历史）
+------------------
+1. 日志时间慢 8 小时：format_epoch 用 UTC，21 点被记成 13 点。改为北京时间(UTC+8)，
+   词典信息里的文件修改时间同步修正；新增单元测试验证（含跨天边界）。
+2. 当前分组界面与全部词典界面雷同、无法操作组内词典：根因是 Tab 切换 + 候选加入区
+   混在一起。改为对齐桌面端的「同屏双区块」——上=全部词典(未入组,＋加入)、
+   下=当前分组词典(⤒置顶/↑上移/↓下移/⤓置底/✕移除)，两区块点名称均显示词典信息。
+3. entry.css 的 html font-size 由 24px 改为 20px。
+4. 高级搜索结果点击无法进释义：前端误调未定义的 showEntry(idx)，改为
+   pywebview.api.show_entry(idx)（后端已把命中 push 进 state.results，索引对齐）。
+   普通搜索(triggerSearch)前清除上一次高级搜索的提示条。
+5. 释义界面系统侧滑返回未回结果列表：系统返回手势在 WebView 有 history 时走 popstate
+   而非 Tauri back-button 事件，旧 popstate 只处理 subView。改为两条通道统一走
+   onAndroidBack：释义态先 backToResults() 回结果列表，主界面才退出应用。
+6. 跟随系统深色模式：style.css 增加 prefers-color-scheme:dark 变量覆盖 + color-scheme
+   meta；仅作用于 App 外壳 UI，词典正文在独立 iframe 内由 entry.css/词典自带 CSS
+   决定字体与背景，不被覆盖。
+
+v0.0.8 变更（上一版）
+------------------
+1. 高级搜索「当前分组词典列表」不显示——根因修复：后端 get_advanced_search_dicts
+   直接返回 Vec<Value>，但前端 openAdvancedView 只调 .catch() 丢弃了返回值。
+   改为 .then(dicts => renderAdvDicts(dicts))，对齐桌面版；预览 mock 同步为返回数组。
+2. 释义界面返回改用 Android 系统原生全面屏侧滑返回手势（back-button 事件 →
+   onAndroidBack → in-entry 态先返回结果列表），删除 v0.0.7 自定义的 touch 手势，
+   避免与系统手势冲突。
+3. 结果列表计数只显示数字，去掉「本」字（对齐桌面版 result-meta）。
+4. 词典分组界面进一步对齐桌面版：
+   - 「全部词典」隐藏已加入当前分组的词典，去掉上下移动（此前未生效），
+     仅保留「＋加入」；点击词典名显示词典信息。
+   - 「当前分组」增加置顶⤒ / 上移↑ / 下移↓ / 置底⤓，点击词典名显示词典信息。
+   - 取消「默认分组」：首次启动不预建分组（后端已实现，预览 mock 同步移除）。
+5. 「导入词典」改为选择文件夹：自定义存储插件用 ACTION_OPEN_DOCUMENT_TREE 弹出
+   系统文件夹选择器，DocumentsContract 递归遍历其中全部 .mdx，按 documentId
+   还原为外部存储真实路径后返回；Rust 直接登记这些真实路径。
+   仍严格遵守最高指令：只记录路径，绝不复制文件。
+
+v0.0.7 变更
+------------------
+------------------
+1. 【最高指令】导入词典改为只记录文件路径，不再复制文件。SAF content:// URI
+   解析为真实外部存储路径；无法映射的 provider 明确报错，不复制、不登记 URI。
+2. 删除「全部词典」「当前分组」两组冗余标题与计数。
+3. 删除释义界面的「条目名」；释义界面右滑手势返回结果列表而不是退出应用。
+4. 高级搜索恢复「搜索框过滤」与「当前分组词典列表」；执行搜索后回到结果列表，
+   结果流式显示在结果列表中（与桌面版一致）。
+
+v0.0.6 变更
+------------------
+1. 释义无法加载（net::ERR_UNKNOWN URL SCHEME）——根因修复：
+   Android WebView 与 Windows WebView2 一样无法直接识别 `mdx://` 自定义 scheme。
+   Tauri/wry 会把 `mdx://localhost` 映射为 `http://mdx.localhost` 再由
+   shouldInterceptRequest 还原；v0.0.5 在非 Windows 上仍生成 `mdx://localhost`，
+   导致 iframe 直接报未知协议。现在 protocol_base() 在 Android 也返回
+   `http://mdx.localhost`，前端 TOYMDICT_ORIGIN 同步识别 Android。
+
+2. 「词典分组」界面对齐桌面版：
+   - 「全部词典」新增词典名称搜索框，过滤主列表；
+   - 「当前分组」新增分组下拉框 + 删除分组按钮；
+   - 两个分组下拉框（主界面顶栏 / 分组界面）同步刷新。
+
+3. 「高级搜索」不再显示当前分组词典勾选列表；传空 dict_ids 时后端默认
+   搜索当前分组全部词典，避免移动端误以为没有可搜索词典。
+
+4. 「词典分组」「高级搜索」左上角返回键始终可见（此前被 CSS 的
+   body.in-entry 条件隐藏）；返回逻辑仍走官方 back-button + onAndroidBack。
+
+5. 版本号升到 0.0.6。
+
+v0.0.5 变更 —— 修复 v0.0.4 反馈的 5 个问题
+------------------------------------------
+1. 替换软件图标：用指定的 icon.png（蓝底白色文档）重新生成全部密度的
+   Android launcher 图标（mipmap-mdpi~xxxhdpi 的 ic_launcher / round / foreground）。
+
+2. 首次启动没申请「全部文件访问权限」——根因修复：
+   前端桥接层误用了 window.__TAURI__.core.listen，而 Tauri 2 的事件监听在
+   window.__TAURI__.event.listen 下，core 下没有 listen。因此整个监听块
+   （js_call 回调注册 + sync_ui + 首次权限申请）从未执行。改为 event 命名空间，
+   并加 DOMContentLoaded/load/轮询兜底探测 Tauri 运行时就绪。
+
+3. 「词典分组」恢复「全部词典 / 当前分组」两个 Tab，删除上一版的「分组列表」。
+   「全部词典」列出所有已导入词典，可加入/移出当前分组、排序、查看信息；
+   「当前分组」管理组内词典，并可搜索全部词典加入。
+
+4. 导入词典依然没效果——根因修复：
+   自定义存储插件的 CopyArgs 结构体缺少 #[serde(rename_all = "camelCase")]，
+   Tauri 的 run_mobile_plugin 用 serde_json 直接序列化、不做 snake→camel 转换，
+   导致 Rust 发出的 "dest_dir" 到不了 Kotlin 的 lateinit var destDir，
+   copyContentUris 抛异常、content:// 文件无法复制，导入全部落空。
+   已对齐字段名（官方 dialog 插件同样显式加该属性）。
+
+5. 「词典分组」返回依然直接退出应用——根因修复：
+   (a) openGroupView() 漏掉 pushSubView('group')，导致返回状态未置位；
+   (b) history/popstate 在 WebView 上不够可靠。改用 Tauri 2 Android 官方
+       'back-button' 事件：注册监听后 AppPlugin 不再自动 finish Activity，
+       二级界面由 onAndroidBack() 消费返回键回主界面；主界面则调用新增的
+       exit_app 命令显式退出。history 方案保留作为兜底。
+
+6. 版本号升到 0.0.5。
+
+历史版本
+------------------------------------------
+v0.0.4：分组界面改版、启动申请权限、取消私有目录写入、content URI 复制（部分未生效）。
+v0.0.3：最低 Android 12（minSdkVersion 31）、MANAGE_EXTERNAL_STORAGE 全部文件权限、
+        外部 toymdict 目录。
+v0.0.2：完整移植 mdx 引擎（约 8000 行 Rust）与 22 个后端命令。
+v0.0.1：移动端 UI 原型。
+
+一、浏览器先看界面（无需 Android 环境）
+------------------------------------------
+  直接双击根目录的「ToyMDict-Android-预览.html」即可。
+  或： cd dist && python3 -m http.server 8765 ，浏览器打开后开手机模式。
+  说明：浏览器里走 mock-api.js 演示数据；真机里自动走真实 Rust 后端。
+
+二、编译成 APK
+------------------------------------------
+  前置：Android SDK（platform 35/36、build-tools、NDK 27）、
+        tauri-cli 2.x、Rust target aarch64-linux-android。
+  1. 首次初始化（生成 src-tauri/gen/android）：
+       cd ToyMDict-Android && cargo tauri android init
+  2. 编译（本机实测用：--target aarch64 --apk 可单架构构建，降低内存占用）：
+       cargo tauri android build --target aarch64 --apk
+  3. 产物：src-tauri/gen/android/app/build/outputs/apk/universal/release/
+     再经 zipalign + apksigner 签名即可安装。
+  4. 图标：src-tauri/icons/icon.png（cargo tauri icon 会同步生成到 gen/android
+     的 mipmap 目录）。
+
+三、真机使用
+------------------------------------------
+  · 首次启动会自动拉起系统「所有文件访问权限」设置页，请开启「允许管理所有文件」，
+    然后重启应用。数据文件将写入手机存储的 toymdict 文件夹。
+  · 导入词典：侧边栏「导入词典」→ 系统文件选择器选 .mdx（可多选 .mdd）。
+    文件会被复制到 toymdict 目录供引擎读取。
+  · 词条正文、图片、CSS 通过 mdx:// 协议从 MDD/外挂文件加载；Android 上
+    实际访问地址为 http://mdx.localhost/...（由 Tauri/wry 自动映射）。
+  · 分组、高级搜索、异体字、历史配置格式与桌面/Python 版一致。
+
+四、本地验证结果
+------------------------------------------
+  · cargo check --workspace 通过；cargo test --workspace 全绿（应用 46 + 引擎 36）。
+  · 前端 app.js / tauri-bridge.js / mock-api.js 通过 node --check 语法检查。
+  · Android release APK 已在本机完成交叉编译、zipalign 与 apksigner 签名。
+
+界面结构
+------------------------------------------
+  · 主界面上下两段：顶栏 = 三横 + 搜索框 + 分组下拉；下部 = 结果↔释义共用
+  · 侧边栏：导入词典 / 词典分组 / 高级搜索（底部异体字开关）
+  · 词典分组：「全部词典」「当前分组」两个 Tab
+  · 高级搜索范围默认全不选
